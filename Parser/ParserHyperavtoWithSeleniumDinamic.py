@@ -261,6 +261,6 @@ def test3():
     # print(len(products))
 
 if __name__ == '__main__':
-    test2()
+    test()
 
 
