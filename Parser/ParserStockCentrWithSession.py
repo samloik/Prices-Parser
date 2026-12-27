@@ -43,6 +43,8 @@ class ParserStockCentrWithSession(ParserWithSession):
 
     def __init__(self, siteUrl:str):
         self._hash = ""
+        self._ver_id = '987333'
+        self._kind_ids = {}
         super().__init__(siteUrl)
         # Страницы каталога нумеруются с 1: /p/1 — первая. /p/0 даёт 301 на /p/1.
         self.set_current_page(1)
@@ -55,9 +57,17 @@ class ParserStockCentrWithSession(ParserWithSession):
             products_element = all_dict.get_element_by_name(key)
             url = products_element.get_url()
 
-            # извлекаем productId из url
-            # prod_id = url.split('-')[-1].replace('/', '')
-            prod_id = url.split('/')[-1]
+            # kind_id — числовой id товара для shop2-api (из формы карточки в каталоге).
+            # Для старых карточек с числовым URL берём id из ссылки.
+            prod_id = self._kind_ids.get(key)
+            if not prod_id:
+                tail = url.rstrip('/').split('/')[-1]
+                if tail.isdigit():
+                    prod_id = tail
+                else:
+                    logger.warning(f'Не найден kind_id для [{key}] [{url}] — остаток не получен')
+                    products_element.set_quantity(None)
+                    continue
 
             quantity = self.get_quantity_by_product_id(prod_id, url)
             all_dict.get_element_by_name(key).set_quantity(quantity)
@@ -77,7 +87,7 @@ class ParserStockCentrWithSession(ParserWithSession):
         REQUESTS_CONNECT_TIMEOUT = 30  # тайм-аут подключения
         REQUESTS_READ_TIMEOUT = 28  # тайм-аут чтения
 
-        url = 'https://stok-centr.com/my/s3/api/shop2/'
+        url = 'https://stok-centr.com/-/shop2-api/'
 
         cookies = {
         }
@@ -108,7 +118,7 @@ class ParserStockCentrWithSession(ParserWithSession):
         data = {
             # 'hash': '8e14c38a03aa1f63bbab1c6218cb9f31',
             'hash': self._hash,
-            'ver_id': '987333',
+            'ver_id': self._ver_id,
             # 'kind_id': '1922734506',
             'kind_id': product_id,
             'amount': '9999',
@@ -195,14 +205,20 @@ class ParserStockCentrWithSession(ParserWithSession):
         try:
             num = 0
             context = json.loads(response.text)
-            text = context['errstr'].replace('Недостаточно товара "', '').replace('" на складе', '')
-            num = int(text.split(':')[1].strip())
+            errstr = context.get('errstr', '')
+            # Формат ответа shop2-api: {"errstr": "Недостаточно товара \"...\" на складе : 392", ...}
+            match = re.search(r'на складе\s*:\s*(\d+)', errstr)
+            if match:
+                num = int(match.group(1))
+            else:
+                logger.info(f"Товара [{prod_url}][{product_id}] нет в наличии [{errstr=}]")
+                num = 0
             # ==================
             # print('# ', end='')
             # print(num)
             # == end ================
         except Exception as Err:
-            logger.info(f"Товара [{prod_url}][{payload['productId']}] нет в наличии {Err}")
+            logger.info(f"Товара [{prod_url}][{product_id}] нет в наличии {Err}")
             num = 0
         logger.info(f'Всего товара [{num}] [{prod_url}]')
         # == end ================
@@ -252,6 +268,7 @@ class ParserStockCentrWithSession(ParserWithSession):
                         cart_add_item = json_data.get('apiHash', {}).get('cartAddItem')
                         logger.info(f'Удалось найти значние hash=[{cart_add_item}]')  # Вывод: 5653d8517a8fd631e7c89fa4bf9d1a36
                         self._hash = cart_add_item
+                        self._ver_id = str(json_data.get('verId', self._ver_id))
                 else:
                     logger.error("Нужный скрипт не найден [hash].")
                     exit(1)
@@ -283,6 +300,10 @@ class ParserStockCentrWithSession(ParserWithSession):
             except Exception as Err:
                 logger.error(f'Не удалось найти URL продукта [{item_name}] [{Err}]')
                 exit(1)
+
+            kind_input = next.find('input', {'name': 'kind_id'})
+            if kind_input and kind_input.get('value'):
+                self._kind_ids[item_name] = kind_input.get('value')
 
             logger.info(f"[добавление] {item_name=}:{item_price=}:{product_url=}")
             products.append(ProductsElementWithQuantity(item_name, float(item_price), product_url))

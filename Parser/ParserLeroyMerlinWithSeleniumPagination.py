@@ -16,6 +16,7 @@ from UnitsTypes import UnitsTypes
 from Utils.ProductsUtils import ProductsUtils
 from Utils.PricesDb import save_products_to_storage
 
+import re
 import time
 
 
@@ -275,13 +276,9 @@ class ParserLeroyMerlinWithSeleniumPagination(ParserWithSeleniumPaginationSite):
             else:
                 logger.info(f'Постраничная навигация присутствует. Страница номер [{self.get_current_page()}]')
 
-            # ищем класс роследней страницы
-            last_page_class = 'KoocXYq7Ip_plp Pf3dOM3cCK_plp'
-            # pages = soup.findAll(class_=last_page_class)
-            pages = soup.find_all(class_=last_page_class)
-
-
-            if len(pages) == 0:
+            # кнопка "следующая страница" (Dальше / стрелка вправо)
+            next_links = soup.find_all('a', attrs={'data-qa-pagination-item': 'right'})
+            if len(next_links) > 0:
                 logger.info(f'Следующая страница [{self.get_current_page()+1}] существует ')
                 return True
 
@@ -301,17 +298,13 @@ class ParserLeroyMerlinWithSeleniumPagination(ParserWithSeleniumPaginationSite):
 
         soup = BeautifulSoup(response.html, 'lxml')
         # logger.warning(f'{soup=}')
-        # all_products = soup.find_all(class_='po1t094_plp largeCard')
-        # next_div = soup.find('div', class_='pr7cfcb_plp largeCard')
-
-        # all_products = soup.find_all(class_='p155f0re_plp largeCard')
-        # bex6mjh_plp b1f5t594_plp p1wlzyl0_plp p16wqyak_plp n1ydjecc_plp
-        # all_products = soup.find_all(class_='p155f0re_plp p14mt2bm_plp largeCard')
+        # Актуальная разметка (2026): карточка data-qa="product",
+        # название data-qa="product-name", цена data-testid="price-block-price" (атрибут value).
         class_list_name = 'p155f0re_plp p1nn3tkz_plp largeCard'
         class_url_name = 'bex6mjh_plp b1f5t594_plp p1wlzyl0_plp p16wqyak_plp n1ydjecc_plp'
-
-        all_products = soup.find_all(class_=class_list_name)
-
+        all_products = soup.find_all(attrs={'data-qa': 'product'})
+        if len(all_products) == 0:
+            all_products = soup.find_all(class_=class_list_name)
 
         logger.info(f'Получили от html страницы [{len(all_products)}] элементов')
 
@@ -319,16 +312,10 @@ class ParserLeroyMerlinWithSeleniumPagination(ParserWithSeleniumPaginationSite):
 
         for next in all_products:
             item_price = ""
+            name_el = None
             try:
-                # меняют названия классов с "t3y6ha_plp xc1n09g_plp p1q9hgmc_plp" на "mvc4syb_plp"
-                # TODO возможно будет плавать при изменении структуры, тогда доработать на примере
-                # item_name = next.find(class_='t9jup0e_plp').text
-                # item_name = next.find(class_='p1h8lbu4_plp').text
-                # item_name = next.find(class_='pblwt5z_plp').text
-                # item_name = next.find(class_='p1pkpd8l_plp').text
-                item_name = next.find(class_='pblwt5z_plp').text
-
-                # item_name = next.find(class_='p155f0re_plp largeCard').text
+                name_el = next.find(attrs={'data-qa': 'product-name'}) or next.find(class_='pblwt5z_plp')
+                item_name = name_el.text.strip()
             except Exception as Err:
                 logger.error(f'Не удалось найти имя продукта [{Err}]')
                 logger.error(f'{response.__str__()=}')
@@ -338,34 +325,29 @@ class ParserLeroyMerlinWithSeleniumPagination(ParserWithSeleniumPaginationSite):
                     file.write(response.html)
                 logger.info(f'Содержимое страницы записано в файл: {filename}')
                 exit(1)
+
             try:
-                item_price = next.find(attrs={'data-qa': 'primary-price-main'}).text.replace('\xa0', '')
-            except:
-                pass
-            try:
-                item_price = next.find(attrs={'data-qa': 'new-price-main'}).text.replace('\xa0', '')
-            except:
-                pass
-            try:
-                item_price = next.find(attrs={'data-qa': 'best-price-main'}).text.replace('\xa0', '')
-            except:
-                pass
+                price_el = next.find(attrs={'data-testid': 'price-block-price'})
+                if price_el is not None and price_el.get('value'):
+                    item_price = price_el.get('value')
+                else:
+                    for qa in ('primary-price-main', 'new-price-main', 'best-price-main'):
+                        price_el = next.find(attrs={'data-qa': qa})
+                        if price_el is not None:
+                            item_price = price_el.text.replace('\xa0', '')
+            except Exception as Err:
+                logger.warning(f'Не удалось найти цену продукта [{item_name}] [{Err}]')
 
             if item_price == "":
                 logger.error(f'Не удалось найти цену продукта [{item_name}]')
 
             try:
-                # product_url = 'https://habarovsk.leroymerlin.ru' \
-                #               + next.find('a', class_='bex6mjh_plp lf842wf_plp p177n3uc_plp n1ydjecc_plp').get('href').replace('#reviews','')
-                # 2024/07/09
-                # class : 'bex6mjh_plp lf842wf_plp p177n3uc_plp n1ydjecc_plp'  ==>  'rz97q1i_plp'
-                #         'bex6mjh_plp b1f5t594_plp ihytpj4_plp n1ydjecc_plp'
-                # 'https://habarovsk.leroymerlin.ru'                           ==> 'https://habarovsk.lemanapro.ru'
-                # + next.find('a', class_='bex6mjh_plp b1f5t594_plp ihytpj4_plp n1ydjecc_plp').get('href').replace('#reviews','')
-                # bex6mjh_plp b1f5t594_plp p1wlzyl0_plp p16wqyak_plp n1ydjecc_plp
-
-                product_url = 'https://habarovsk.lemanapro.ru' \
-                              + next.find('a', class_=class_url_name).get('href').replace('#reviews','')
+                if name_el is not None and name_el.name == 'a' and name_el.get('href'):
+                    href = name_el.get('href')
+                else:
+                    link_el = next.find('a', class_=class_url_name) or next.find('a', attrs={'data-qa': 'product-image'}) or next.find('a')
+                    href = link_el.get('href')
+                product_url = 'https://habarovsk.lemanapro.ru' + href.replace('#reviews', '')
             except Exception as Err:
                 logger.error(f'Не удалось найти URL продукта [{item_name}] [{Err}]')
                 product_url = ""
@@ -373,7 +355,8 @@ class ParserLeroyMerlinWithSeleniumPagination(ParserWithSeleniumPaginationSite):
                 continue
 
             logger.info(f"[добавление] {item_name=}:{item_price=}:{product_url=}")
-            products.append(ProductsElementWithQuantity(item_name, float(item_price.replace(',','.')), product_url))
+            price_number = re.sub(r'[^\d.,]', '', item_price).replace(',', '.')
+            products.append(ProductsElementWithQuantity(item_name, float(price_number), product_url))
         return products
 
 

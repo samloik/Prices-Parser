@@ -1,12 +1,12 @@
 # from selenium import webdriver
-from selenium.webdriver.chrome.service import Service
+import os
 import platform
+import re
+import subprocess
 import sys
 
 from loguru import logger
 from ParserAbstract.Response import Response
-
-from webdriver_manager.chrome import ChromeDriverManager
 
 import undetected_chromedriver as uc  # pip install undetected-chromedriver
 
@@ -16,6 +16,14 @@ class SeleniumWebDriver:
     CURRENT_SYSTEM = "windows"
     # CURRENT_SYSTEM = "linux"
 
+    # Chrome может быть установлен без root в домашний каталог (см. scripts/install-chrome.sh).
+    CHROME_BINARY_CANDIDATES = (
+        os.environ.get("CHROME_BINARY", ""),
+        os.path.expanduser("~/.local/opt/chrome/opt/google/chrome/google-chrome"),
+        "/usr/bin/google-chrome",
+        "/usr/bin/google-chrome-stable",
+    )
+
 
     def __init__(self, time_to_read_first_page=10, time_to_read_next_page=5):
         self.driver, self.options = self.anonymize_web_driver()
@@ -24,6 +32,23 @@ class SeleniumWebDriver:
         self.is_first_page_to_load = True
 
 
+    @classmethod
+    def find_chrome_binary(cls):
+        for path in cls.CHROME_BINARY_CANDIDATES:
+            if path and os.path.isfile(path) and os.access(path, os.X_OK):
+                return path
+        return None
+
+    @staticmethod
+    def get_chrome_major_version(binary):
+        try:
+            out = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=30).stdout
+            match = re.search(r"(\d+)\.", out)
+            if match:
+                return int(match.group(1))
+        except Exception as err:
+            logger.warning(f'Не удалось определить версию Chrome [{binary}]: {err}')
+        return None
 
     # @staticmethod
     def anonymize_web_driver(self):
@@ -32,17 +57,22 @@ class SeleniumWebDriver:
         if platform.endswith("linux"):
             self.CURRENT_SYSTEM = "linux"
 
-        options = None
+        options = uc.ChromeOptions()
+        options.add_argument("--no-sandbox")
+        options.add_argument("--disable-dev-shm-usage")
+        options.add_argument("--window-size=1440,900")
+        options.add_argument("--disable-blink-features=AutomationControlled")
+        options.add_argument(f"--user-data-dir={os.path.expanduser('~/.cache/prices-parser-chrome')}")
 
+        binary = self.find_chrome_binary()
+        version_main = None
+        if binary:
+            options.binary_location = binary
+            version_main = self.get_chrome_major_version(binary)
+            logger.info(f'Используем Chrome [{binary}] версия [{version_main}]')
 
-        if self.CURRENT_SYSTEM == "windows":
-            # DRIVER_LOCATION = 'C:\PycharmProjects\Price-monitoring-project\chromedriver.exe'
-            driver = uc.Chrome(version_main=129)
-        else:
-            # https://stackoverflow.com/questions/77869031/this-version-of-chromedriver-only-supports-chrome-version-121-current-browser-ve
-            webdriver_service = Service(ChromeDriverManager().install())
-            webdriver_service.start()
-            driver = uc.Chrome(service=webdriver_service, options=options, version_main=120)
+        # Без явного version_main undetected_chromedriver подберёт chromedriver под браузер.
+        driver = uc.Chrome(options=options, version_main=version_main)
 
         try:
             browser_version = driver.capabilities['browserVersion']
@@ -55,7 +85,10 @@ class SeleniumWebDriver:
         # driver.get("https://habarovsk.leroymerlin.ru/catalogue/suhie-smesi-i-gruntovki/?page=2")
         # sleep(100)
         # exit(0)
-        driver.maximize_window()
+        try:
+            driver.maximize_window()
+        except Exception as err:
+            logger.warning(f'Не удалось развернуть окно браузера (размер задан опцией --window-size): {err}')
 
         # https://piprogramming.org/articles/How-to-make-Selenium-undetectable-and-stealth--7-Ways-to-hide-your-Bot-Automation-from-Detection-0000000017.html
 

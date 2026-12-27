@@ -19,6 +19,7 @@
 - `db/init.sql` — схема БД (таблица `price_snapshots`, вьюха `latest_prices`).
 - `docker-compose.yml` — PostgreSQL 16 в Docker (`0.0.0.0:5432`).
 - `.env.example` — образец конфигурации; рабочий `.env` в git не попадает.
+- `scripts/install-chrome.sh` — установка Google Chrome в `~/.local/opt/chrome` без root (нужна для Lemana Pro).
 
 ## Подготовка окружения
 
@@ -30,7 +31,10 @@ docker compose up -d
 
 # 2. Python-окружение
 python3.10 -m venv .venv
-.venv/bin/pip install requests beautifulsoup4 lxml loguru psycopg2-binary
+.venv/bin/pip install requests beautifulsoup4 lxml loguru psycopg2-binary selenium undetected-chromedriver
+
+# 3. Браузер для Selenium-парсеров (Lemana Pro) — без sudo
+./scripts/install-chrome.sh
 ```
 
 Параметры подключения берутся из переменных окружения или `.env` в корне проекта:
@@ -43,6 +47,22 @@ python3.10 -m venv .venv
 ./run-stok.sh    # stok-centr -> БД + output/stok-centr_<время>.csv
 ./run.sh         # Lemana Pro / Leroy Merlin (Selenium) -> БД + output/leroymerlin_<время>.csv
 ```
+
+`run.sh` запускает браузер через `xvfb-run` (виртуальный дисплей): сайт Лемана ПРО за Qrator,
+headless-режим блокируется (403), а с настоящим окном и `undetected-chromedriver` проходит.
+Chrome берётся из `~/.local/opt/chrome/...` (или `CHROME_BINARY`), версия определяется автоматически.
+
+### Особенности площадок
+
+- **stok-centr.com**: каталоги — `/magazin/folder/<id>/p/<страница>` (нумерация с 1).
+  Текущий раздел ЦПС/смесей: `751542513` («Строительные смеси»), есть также `751543313`
+  («ЦЕМЕНТ/ЦПС И СЫПУЧИЕ МАТЕРИАЛЫ»). Остатки — через `POST /-/shop2-api/?cmd=cartAddItem`
+  (`hash` из `shop2.init`, `ver_id`, `kind_id` из формы карточки в каталоге, `amount=9999`);
+  ответ содержит `errstr` вида «Недостаточно товара "..." на складе : N».
+- **habarovsk.lemanapro.ru**: карточки — `[data-qa="product"]`, название — `[data-qa="product-name"]`
+  (это же ссылка на товар), цена — `[data-testid="price-block-price"]` (атрибут `value`),
+  пагинация — `a[data-qa-pagination-item="right"]`. Остатки — `POST api.lemanapro.ru/.../get-stocks`
+  с `x-api-key` и `{"regionCode","productId","unit","currencyKey","preferedStores":[],"source":"Step"}`.
 
 Проверка записи без парсера:
 

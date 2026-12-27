@@ -75,16 +75,12 @@ class ProductsElementWithQuantity(ProductsElement):
         # TypeError: float() argument must be a string or a real number, not 'NoneType'
 
 
-        # quantity = float(f'{float(self.get_quantity()):.2f}')
-
+        # quantity может отсутствовать (остатки не собирались) — не считаем это ошибкой
+        quantity = self.get_quantity()
         try:
-            # quantity = float(f'{float(self.get_quantity()):.2f}')
-            quantity = round(self.get_quantity(), 2)
+            quantity = round(quantity, 2) if quantity is not None else None
         except Exception as Err:
-            logger.error(f'{Err=}')
-            # logger.error("quantity = float(f'{float(self.get_quantity()):.2f}')")
-            logger.error("quantity = round(self.get_quantity(), 2)")
-            logger.info(f'{self.get_name()=} {self.get_quantity()=} {self.get_url()=}')
+            logger.warning(f'Не удалось привести quantity к числу [{self.get_name()=}] [{quantity=}]: {Err}')
 
         return {
             # 'price': self.get_price(),
@@ -93,7 +89,7 @@ class ProductsElementWithQuantity(ProductsElement):
             # костыль quantity - is_products_quantity_parsing_needed
 
             # 'quantity': quantity
-            'quantity': self.get_quantity()
+            'quantity': quantity
             # конец костыля
         }
 

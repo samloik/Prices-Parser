@@ -9,4 +9,5 @@ echo 'Starting SH file...'
 date
 
 source .venv/bin/activate
-python main.py >> parsing_lerua.log 2>&1
+# Chrome работает с настоящим окном (headless Qrator блокирует) -> виртуальный дисплей Xvfb
+xvfb-run -a -s "-screen 0 1440x900x24" python main.py >> parsing_lerua.log 2>&1
