@@ -186,10 +186,8 @@ class SeleniumWebDriver:
         # OSError: [WinError 6] Неверный дескриптор
         # https://github.com/ultrafunkamsterdam/undetected-chromedriver/issues/955
         try:
-            self.driver.close()
+            self.driver.quit()
             sleep(0.1)
-            # self.driver.quit()
-            # sleep(1)
         except Exception as Err:
             pass
 

@@ -162,7 +162,7 @@ class ParserLeroyMerlinWithSeleniumPagination(ParserWithSeleniumPaginationSite):
                                  f' попыток [{REQUESTS_QUANTITY_TIMEOUT=}] [{response.status_code=}] [{response.cookies=}] {url=}')
                     logger.error(f'[{response=}]')
 
-                    exit(1)
+                    return 0
                 # logger.warning(
                 #     f'Не удачная попытка №[{attempt + 1}] спим [{MAX_PAGE_READ_TIMEOUT=}] ' +
                 #     f'секунд, для получения контента со страницы  [{url}]'
@@ -279,6 +279,13 @@ class ParserLeroyMerlinWithSeleniumPagination(ParserWithSeleniumPaginationSite):
             # кнопка "следующая страница" (Dальше / стрелка вправо)
             next_links = soup.find_all('a', attrs={'data-qa-pagination-item': 'right'})
             if len(next_links) > 0:
+                # на последней странице ссылка «вправо» ведёт на неё же (page=123 на 122) —
+                # проверяем номер страницы в href, чтобы не уйти в бесконечный цикл
+                href = next_links[0].get('href', '')
+                match = re.search(r'[?&]page=(\d+)', href)
+                if match and int(match.group(1)) <= self.get_current_page():
+                    logger.info(f'Ссылка «вправо» ведёт на ту же страницу [{href}] — это последняя страница')
+                    return False
                 logger.info(f'Следующая страница [{self.get_current_page()+1}] существует ')
                 return True
 
@@ -324,7 +331,7 @@ class ParserLeroyMerlinWithSeleniumPagination(ParserWithSeleniumPaginationSite):
                 with open(filename, "w") as file:
                     file.write(response.html)
                 logger.info(f'Содержимое страницы записано в файл: {filename}')
-                exit(1)
+                continue
 
             try:
                 price_el = next.find(attrs={'data-testid': 'price-block-price'})
@@ -653,6 +660,16 @@ def get_products_from_site(url, units_types, stop_list, region_code:str='habarov
     return products_with_quantity
 
 
+def get_products_from_site_safe(*args, **kwargs):
+    """Как get_products_from_site, но ошибка одной площадки не роняет весь прогон."""
+    try:
+        return get_products_from_site(*args, **kwargs)
+    except Exception as err:
+        logger.error(f'Ошибка парсинга [{args[0] if args else kwargs.get("url")}]: {err}')
+        logger.opt(exception=True).error(err)
+        return Products()
+
+
 def send_products_to_storage(products, source='leroymerlin'):
     """Запись результатов в PostgreSQL (192.168.1.54) и CSV в output/ вместо Zabbix."""
     count, csv_path = save_products_to_storage(products, source)
@@ -732,7 +749,7 @@ def main_working_version():
     # units_types=["кг"]
     units_types = [UnitsTypes.KG]
 
-    products_01 = get_products_from_site(url, units_types, stop_list)
+    products_01 = get_products_from_site_safe(url, units_types, stop_list)
     # send_products_to_zabbix(zabbix_config, products_01)
 
 
@@ -744,7 +761,7 @@ def main_working_version():
     ]
     units_types=[UnitsTypes.KG]
 
-    products_02 = get_products_from_site(url, units_types, stop_list)
+    products_02 = get_products_from_site_safe(url, units_types, stop_list)
     # send_products_to_zabbix(zabbix_config, products_02)
 
     # ИЗВЕСТЬ
@@ -752,7 +769,7 @@ def main_working_version():
     stop_list=["гуашь", "краска", "средство", "краскопульт", "аэрограф", "пневма"]
     units_types=[UnitsTypes.KG, UnitsTypes.LITR]
 
-    products_03 = get_products_from_site(url, units_types, stop_list)
+    products_03 = get_products_from_site_safe(url, units_types, stop_list)
     # send_products_to_zabbix(zabbix_config, products_03)
 
     # ПУШОНКА
@@ -760,7 +777,7 @@ def main_working_version():
     stop_list=[]
     units_types=[UnitsTypes.KG, UnitsTypes.LITR]
 
-    products_04 = get_products_from_site(url, units_types, stop_list)
+    products_04 = get_products_from_site_safe(url, units_types, stop_list)
     # send_products_to_zabbix(zabbix_config, products_04)
 
 
@@ -769,7 +786,7 @@ def main_working_version():
     stop_list=["семена", "гидрогель", "постер"]
     units_types=[UnitsTypes.KG, UnitsTypes.LITR]
 
-    products_05 = get_products_from_site(url, units_types, stop_list)
+    products_05 = get_products_from_site_safe(url, units_types, stop_list)
     # send_products_to_zabbix(zabbix_config, products_05)
 
 
@@ -778,16 +795,16 @@ def main_working_version():
     stop_list=['поклейкой', 'жидкие обои']
     units_types=[UnitsTypes.KG, UnitsTypes.LITR]
 
-    products_06 = get_products_from_site(url, units_types, stop_list)
+    products_06 = get_products_from_site_safe(url, units_types, stop_list)
     # send_products_to_zabbix(zabbix_config, products_06)
 
     # БОКАШИ - Хабаровск
-    url='https://habarovsk.leroymerlin.ru/search/?q=%D0%B1%D0%BE%D0%BA%D0%B0%D1%88%D0%B8&page='
+    url='https://habarovsk.lemanapro.ru/search/?q=%D0%B1%D0%BE%D0%BA%D0%B0%D1%88%D0%B8&page='
     stop_list=[]
     units_types=[UnitsTypes.KG, UnitsTypes.LITR]
 
 
-    products_07 = get_products_from_site(url, units_types, stop_list)
+    products_07 = get_products_from_site_safe(url, units_types, stop_list)
     # send_products_to_zabbix(zabbix_config, products_07)
 
     # # БОКАШИ - Новосибирск
@@ -813,7 +830,7 @@ def main_working_version():
     stop_list=[]
     units_types = [UnitsTypes.KG, UnitsTypes.LITR]
 
-    products_10 = get_products_from_site(url, units_types, stop_list, region_code='habarovsk')
+    products_10 = get_products_from_site_safe(url, units_types, stop_list, region_code='habarovsk')
     # send_products_to_zabbix(zabbix_config, products_10)
 
     all_products = products_01

@@ -170,7 +170,7 @@ class ElementName:
             logger.trace(Error)
             logger.info(f"get_name(): {self.get_name()}")
             logger.info(f"get_units_types(): {self.get_units_types()}")
-            exit(1)
+            return ''
 
     def _get_value_of_units_in_name_by_content(self, content):
 

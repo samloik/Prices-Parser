@@ -48,15 +48,23 @@ class ParserSite:
         # self.get_products().clear_products()
         all_products = self.get_products()
         all_products.clear_products()
+        seen_names = set()
         is_next_page = True
         while is_next_page:
             response = self.get_response_from_site()
             products = self.get_products_from_response(response)
+            new_names = [name for name in products.keys() if name not in seen_names]
+            seen_names.update(products.keys())
             # get_producs = self.get_products()
             all_products += products
             # logger.warning(f'[LEN] {len(self.products.products)=}')
-            logger.warning(f'[LEN] {len(products)=}')
+            logger.warning(f'[LEN] {len(products)=} new={len(new_names)}')
             is_next_page = self.is_next_page(response)
+            # Защита от зацикливания: сайт может отдавать последнюю страницу повторно
+            if is_next_page and len(products) > 0 and len(new_names) == 0:
+                logger.warning(
+                    f'Страница [{self.get_current_page()}] не добавила новых товаров — считаем её последней')
+                is_next_page = False
             if is_next_page:
                 self.set_next_page()
         self.set_products(all_products)
