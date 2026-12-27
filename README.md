@@ -90,12 +90,22 @@ Chrome берётся из `~/.local/opt/chrome/...` (или `CHROME_BINARY`), �
 
 ## Grafana
 
-Datasource: PostgreSQL.
-- Host: `192.168.1.54:5432`
-- Database: `prices`
-- User / Password: из `.env`
-- SSL mode: `disable`
-- Version: 16+
+Grafana поднимается в том же `docker-compose.yml` (сервис `grafana`, образ `grafana/grafana-oss:11.4.0`):
+- URL: `http://192.168.1.54:3001` (порт контейнера 3000 проброшен на 0.0.0.0:3001)
+- Логин: `GF_ADMIN_USER` из `.env` (по умолчанию `alex`), пароль: `GF_ADMIN_PASSWORD` из `.env`
+- Данные Grafana — в volume `grafana-data`
+- Provisioning: `grafana/provisioning/` (datasource `prices-pg` + папка `Prices`), дашборд —
+  `grafana/dashboards/prices.json` («Цены и остатки»: 4 stat-панели, графики цены за единицу и остатков,
+  таблица текущих цен с изменением за сутки, bar gauge изменения цены за период).
+- Переменные дашборда: `Площадка` (`source`) и `Товар` (`product`, мультивыбор со «Все»).
+
+```bash
+docker compose up -d          # поднимет и prices-db, и prices-grafana
+docker logs prices-grafana --tail 20
+```
+
+Ручное подключение другого datasource: PostgreSQL, Host `192.168.1.54:5432`, Database `prices`,
+User / Password: из `.env`, SSL mode `disable`, Version 16+.
 
 Примеры запросов (панель Time series — колонки `time`, `value`, `metric`):
 
