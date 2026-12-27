@@ -44,7 +44,8 @@ class ParserStockCentrWithSession(ParserWithSession):
     def __init__(self, siteUrl:str):
         self._hash = ""
         super().__init__(siteUrl)
-        # self.set_current_page(0)
+        # Страницы каталога нумеруются с 1: /p/1 — первая. /p/0 даёт 301 на /p/1.
+        self.set_current_page(1)
         # self.set_next_page_pause_time(0)
 
     def get_quantity_of_products(self):
@@ -341,7 +342,7 @@ def main():
     from DataStrFormat import DataStrFormat
 
     # parser = ParserStockCentrWithSession("https://stok-centr.com/magazin/folder/sukhiye-smesi/p/")
-    parser = ParserStockCentrWithSession("https://stok-centr.com/magazin/folder/502822709/p/")
+    parser = ParserStockCentrWithSession("https://stok-centr.com/magazin/folder/751542513/p/")
     products = parser.get_products_from_site()
 
     render = DataRenderer()
@@ -486,7 +487,7 @@ def main_working_version():
     logger.info('>>>>>>>>>>>>>>>>> Программа начала свою работу... <<<<<<<<<<<<<<<<<<<<<<<<<<<<<')
 
     # СМЕСИ
-    url='https://stok-centr.com/magazin/folder/502822709/p/'
+    url='https://stok-centr.com/magazin/folder/751542513/p/'
     stop_list=[
         "латекс", "гипс", "замазка", "шпакрил", "керамзит", "мастика", "мел", "добавка", "жаростой",
         "шпатлевка", "шпатлёвк", "декоратив", "огнеупор", "наливной", "глино",
