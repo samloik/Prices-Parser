@@ -1,0 +1,182 @@
+"""
+Отчёт о прогоне парсера в Telegram: итоги, скачки цен, ошибки запуска.
+
+Запускается из run.sh / run-stok.sh после парсера (и из cron):
+    python -m Utils.RunReport --source stok-centr --duration 42
+    python -m Utils.RunReport --source leroymerlin --duration 2600 --fail
+
+Настройки (в .env или окружении):
+    TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, TELEGRAM_PROXY (socks5://...)
+    ALERT_PRICE_CHANGE_PCT — порог изменения цены за прогон, % (по умолчанию 5)
+"""
+import argparse
+import os
+from datetime import datetime
+
+import requests
+from loguru import logger
+
+from Utils.PricesDb import PricesDb, load_dotenv
+
+SOURCE_TITLES = {
+    "leroymerlin": "Lemana Pro",
+    "stok-centr": "Stok-Centr",
+}
+
+
+def fmt_duration(seconds):
+    if seconds is None:
+        return ""
+    seconds = int(seconds)
+    if seconds < 60:
+        return f"{seconds} с"
+    return f"{seconds // 60} мин {seconds % 60} с"
+
+
+def fmt_dt(dt):
+    return dt.astimezone().strftime("%d.%m %H:%M") if dt else "—"
+
+
+def send_telegram(text):
+    load_dotenv()
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+    chat_id = os.environ.get("TELEGRAM_CHAT_ID", "")
+    proxy = os.environ.get("TELEGRAM_PROXY", "")
+    if not token or not chat_id:
+        logger.warning("Telegram не настроен (TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID) — сообщение не отправлено")
+        return False
+    if proxy.startswith("socks5://"):
+        proxy = "socks5h://" + proxy[len("socks5://"):]
+    proxies = {"http": proxy, "https": proxy} if proxy else None
+    for start in range(0, len(text), 4000):
+        chunk = text[start:start + 4000]
+        response = requests.post(
+            f"https://api.telegram.org/bot{token}/sendMessage",
+            json={"chat_id": chat_id, "text": chunk, "disable_web_page_preview": True},
+            proxies=proxies,
+            timeout=30,
+        )
+        response.raise_for_status()
+    return True
+
+
+def build_report(source, duration=None, threshold=5.0, failed=False, error_text=""):
+    title = SOURCE_TITLES.get(source, source)
+    now = datetime.now().astimezone()
+    lines = []
+
+    db = PricesDb()
+    try:
+        conn = db.conn
+        with conn.cursor() as cur:
+            if failed:
+                cur.execute("SELECT max(collected_at) FROM price_snapshots WHERE source = %s", (source,))
+                last_ok = cur.fetchone()[0]
+                lines.append(f"❌ {title}: прогон завершился с ошибкой")
+                lines.append(f"Время: {fmt_dt(now)}" + (f", длительность {fmt_duration(duration)}" if duration else ""))
+                lines.append(f"Последний успешный снимок: {fmt_dt(last_ok)}")
+                if error_text:
+                    lines.append(f"Ошибка: {error_text[:500]}")
+                return "\n".join(lines)
+
+            cur.execute("SELECT max(collected_at) FROM price_snapshots WHERE source = %s", (source,))
+            cur_at = cur.fetchone()[0]
+            if cur_at is None:
+                lines.append(f"⚠️ {title}: в БД нет снимков")
+                return "\n".join(lines)
+
+            cur.execute(
+                """
+                SELECT count(*),
+                       count(quantity),
+                       count(*) FILTER (WHERE quantity > 0),
+                       min(price_per_unit), max(price_per_unit)
+                FROM price_snapshots
+                WHERE source = %s AND collected_at = %s
+                """,
+                (source, cur_at),
+            )
+            rows, with_qty, in_stock, min_price, max_price = cur.fetchone()
+
+            cur.execute(
+                "SELECT max(collected_at) FROM price_snapshots WHERE source = %s AND collected_at < %s",
+                (source, cur_at),
+            )
+            prev_at = cur.fetchone()[0]
+
+            changes = []
+            if prev_at is not None:
+                cur.execute(
+                    """
+                    SELECT c.name, p.price_per_unit, c.price_per_unit,
+                           round((c.price_per_unit / p.price_per_unit - 1) * 100, 1) AS pct
+                    FROM (SELECT name, price_per_unit FROM price_snapshots
+                          WHERE source = %s AND collected_at = %s) c
+                    JOIN (SELECT DISTINCT ON (name) name, price_per_unit
+                          FROM price_snapshots
+                          WHERE source = %s AND collected_at = %s
+                          ORDER BY name, collected_at DESC) p
+                      USING (name)
+                    WHERE p.price_per_unit > 0
+                      AND abs(c.price_per_unit / p.price_per_unit - 1) * 100 >= %s
+                    ORDER BY abs(c.price_per_unit / p.price_per_unit - 1) DESC
+                    LIMIT 10
+                    """,
+                    (source, cur_at, source, prev_at, threshold),
+                )
+                changes = cur.fetchall()
+
+        icon = "✅" if rows > 0 else "⚠️"
+        lines.append(f"{icon} {title}: прогон завершён")
+        lines.append(f"Время: {fmt_dt(cur_at)}" + (f", длительность {fmt_duration(duration)}" if duration else ""))
+        lines.append(f"Позиций: {rows}, с остатком: {with_qty}, в наличии: {in_stock}")
+        if min_price is not None:
+            lines.append(f"Цена за ед.: {min_price:.2f} — {max_price:.2f} ₽")
+        if rows == 0:
+            lines.append("⚠️ 0 позиций — проверь парсер/сайт")
+        if prev_at is None:
+            lines.append(f"Сравнение цен: предыдущего снимка нет ({threshold:g}% порог)")
+        elif changes:
+            lines.append(f"Изменения цен ≥{threshold:g}% ({fmt_dt(prev_at)} → {fmt_dt(cur_at)}): {len(changes)}")
+            for name, old, new, pct in changes:
+                arrow = "📈" if pct > 0 else "📉"
+                lines.append(f"{arrow} {name}: {old:.2f} → {new:.2f} ({pct:+.1f}%)")
+        else:
+            lines.append(f"Изменений цен ≥{threshold:g}% нет")
+    finally:
+        db.close()
+
+    return "\n".join(lines)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Отчёт о прогоне парсера в Telegram")
+    parser.add_argument("--source", required=True, help="source в price_snapshots: stok-centr, leroymerlin")
+    parser.add_argument("--duration", type=int, default=None, help="длительность прогона, секунд")
+    parser.add_argument("--threshold", type=float, default=None, help="порог изменения цены, %")
+    parser.add_argument("--fail", action="store_true", help="прогон завершился с ошибкой")
+    parser.add_argument("--error", default="", help="текст ошибки для --fail")
+    parser.add_argument("--dry-run", action="store_true", help="не отправлять, напечатать сообщение")
+    args = parser.parse_args()
+
+    load_dotenv()
+    threshold = args.threshold
+    if threshold is None:
+        try:
+            threshold = float(os.environ.get("ALERT_PRICE_CHANGE_PCT", "5"))
+        except ValueError:
+            threshold = 5.0
+
+    text = build_report(args.source, args.duration, threshold, args.fail, args.error)
+    print(text)
+    if args.dry_run:
+        return
+    try:
+        if send_telegram(text):
+            logger.info("Отчёт отправлен в Telegram")
+    except Exception as err:
+        logger.error(f"Не удалось отправить отчёт в Telegram: {err}")
+
+
+if __name__ == "__main__":
+    main()

@@ -70,6 +70,26 @@ Chrome берётся из `~/.local/opt/chrome/...` (или `CHROME_BINARY`), �
 .venv/bin/python -m Utils.PricesDb    # пишет тестовую позицию source=selftest
 ```
 
+## Расписание и уведомления
+
+Cron пользователя `alex` (`crontab -l`):
+- `0 3 * * *` — `run.sh` (Lemana Pro, ~43 мин)
+- `0 7 * * *` — `run-stok.sh` (stok-centr, ~10 с)
+
+Оба скрипта в конце сами вызывают `Utils/RunReport.py`: отправляют в Telegram итог прогона
+(источник, время, длительность, число позиций/в наличии, диапазон цен), список изменений цен
+≥ `ALERT_PRICE_CHANGE_PCT` (по умолчанию 5%) относительно предыдущего снимка, а при падении
+парсера — сообщение `❌ ... прогон завершился с ошибкой`. Вывод скриптов пишется в `cron.log`
+(логи парсеров — `parsing_lerua.log` / `out-lerua-class.log` и `ParserStockCentrWithSession.log`).
+
+Настройки в `.env`: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_PROXY` (socks5),
+`ALERT_PRICE_CHANGE_PCT`. Проверка без отправки:
+
+```bash
+.venv/bin/python -m Utils.RunReport --source stok-centr --duration 42 --dry-run
+.venv/bin/python -m Utils.RunReport --source leroymerlin --fail --dry-run
+```
+
 ## Схема БД
 
 `price_snapshots` — история; один запуск парсера = один `collected_at` (UTC) для всех его позиций.
