@@ -73,8 +73,13 @@ Chrome берётся из `~/.local/opt/chrome/...` (или `CHROME_BINARY`), �
 ## Расписание и уведомления
 
 Cron пользователя `alex` (`crontab -l`):
-- `0 3 * * *` — `run.sh` (Lemana Pro, ~43 мин)
-- `0 7 * * *` — `run-stok.sh` (stok-centr, ~10 с)
+- `0 3 * * *` — `scripts/run-scheduled.sh run.sh` (Lemana Pro, ~43 мин)
+- `0 7 * * *` — `scripts/run-scheduled.sh run-stok.sh` (stok-centr, ~10 с)
+
+`scripts/run-scheduled.sh` перед запуском спит случайное число секунд (0..18000, окно 5 часов),
+чтобы время прогона каждый день было разным: Lemana Pro стартует в 03:00–08:00, stok-centr — в 07:00–12:00.
+Окно меняется переменной `JITTER_MAX_SEC` (например `JITTER_MAX_SEC=3600` — до 1 часа);
+`--dry-run` только печатает выбранную задержку.
 
 Оба скрипта в конце сами вызывают `Utils/RunReport.py`: отправляют в Telegram итог прогона
 (источник, время, длительность, число позиций/в наличии, диапазон цен), список изменений цен
