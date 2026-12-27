@@ -1,0 +1,106 @@
+# Prices-Parser
+
+Парсер цен и остатков стройматериалов (ЦПС, сухие смеси, песок, цемент и т.п.) с сайтов поставщиков
+(stok-centr.com, Lemana Pro / Leroy Merlin и др.). Результаты пишутся в PostgreSQL и CSV; Grafana читает БД.
+
+Запись в Zabbix заменена: данные идут в PostgreSQL на `192.168.1.54:5432`, база `prices`,
+а также в CSV-файлы в каталоге `output/`.
+
+## Состав
+
+- `Parser/ParserStockCentrWithSession.py` — stok-centr.com (requests, пагинация + API остатков).
+- `Parser/ParserLeroyMerlinWithSeleniumPagination.py` — Lemana Pro / Leroy Merlin (Selenium).
+- `Parser/Parser*WithSelenium*.py` — остальные площадки (уровень, мир упаковки, мир инструмента и т.д.).
+- `ParserAbstract/` — базовые классы стратегий получения страниц (`requests` и Selenium).
+- `ProductsElements/` — модель товара (`Products`, `ProductsElement*`).
+- `Utils/ProductsUtils.py` — стоп-слова, фильтр по единицам, пересчёт цены за кг/л.
+- `Utils/PricesDb.py` — запись результата в PostgreSQL + CSV в `output/`.
+- `Utils/ZabbixUtils.py` — старая отправка в Zabbix (в основных сценариях больше не используется).
+- `db/init.sql` — схема БД (таблица `price_snapshots`, вьюха `latest_prices`).
+- `docker-compose.yml` — PostgreSQL 16 в Docker (`0.0.0.0:5432`).
+- `.env.example` — образец конфигурации; рабочий `.env` в git не попадает.
+
+## Подготовка окружения
+
+```bash
+# 1. База (один раз)
+cp .env.example .env    # и задать надёжный пароль (одинаковый в POSTGRES_PASSWORD и PRICES_DB_PASSWORD)
+docker compose up -d
+# Данные БД лежат в output/pgdata
+
+# 2. Python-окружение
+python3.10 -m venv .venv
+.venv/bin/pip install requests beautifulsoup4 lxml loguru psycopg2-binary
+```
+
+Параметры подключения берутся из переменных окружения или `.env` в корне проекта:
+`PRICES_DB_HOST` (по умолчанию `192.168.1.54`), `PRICES_DB_PORT` (5432),
+`PRICES_DB_NAME` (`prices`), `PRICES_DB_USER` (`prices`), `PRICES_DB_PASSWORD`.
+
+## Запуск
+
+```bash
+./run-stok.sh    # stok-centr -> БД + output/stok-centr_<время>.csv
+./run.sh         # Lemana Pro / Leroy Merlin (Selenium) -> БД + output/leroymerlin_<время>.csv
+```
+
+Проверка записи без парсера:
+
+```bash
+.venv/bin/python -m Utils.PricesDb    # пишет тестовую позицию source=selftest
+```
+
+## Схема БД
+
+`price_snapshots` — история; один запуск парсера = один `collected_at` (UTC) для всех его позиций.
+
+| поле | смысл |
+|---|---|
+| `collected_at` | время сбора, UTC |
+| `source` | площадка: `stok-centr`, `leroymerlin`, ... |
+| `name` | наименование товара с сайта |
+| `price` | цена из источника (если есть) |
+| `price_per_unit` | цена за единицу (`price_for_kg` из парсера) |
+| `unit` | `kg` / `l` / `pcs` (определяется по названию) |
+| `quantity` | остаток (если собирается) |
+| `url` | ссылка на товар |
+| `extra` | прочие мониторинговые поля (JSONB) |
+
+`latest_prices` — последние известные цены по каждой паре `source` + `name`.
+
+## Grafana
+
+Datasource: PostgreSQL.
+- Host: `192.168.1.54:5432`
+- Database: `prices`
+- User / Password: из `.env`
+- SSL mode: `disable`
+- Version: 16+
+
+Примеры запросов (панель Time series — колонки `time`, `value`, `metric`):
+
+```sql
+-- Цена за кг по выбранному товару
+SELECT collected_at AS time, price_per_unit AS value, name AS metric
+FROM price_snapshots
+WHERE source = 'stok-centr'
+  AND $__timeFilter(collected_at)
+ORDER BY collected_at;
+
+-- Текущие цены (таблица)
+SELECT name, price, price_per_unit, unit, quantity, collected_at
+FROM latest_prices
+WHERE source = 'stok-centr'
+ORDER BY price_per_unit DESC;
+
+-- Изменение цены за сутки, %
+SELECT name,
+       min(price_per_unit) AS min_price,
+       max(price_per_unit) AS max_price,
+       round((max(price_per_unit) / NULLIF(min(price_per_unit), 0) - 1) * 100, 1) AS delta_pct
+FROM price_snapshots
+WHERE source = 'stok-centr' AND $__timeFilter(collected_at)
+GROUP BY name
+HAVING count(*) > 1
+ORDER BY abs(round((max(price_per_unit) / NULLIF(min(price_per_unit), 0) - 1) * 100, 1)) DESC;
+```

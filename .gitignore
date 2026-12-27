@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Данные и артефакты запусков
+output/
+# Старое имя каталога сохранений в коде (ProductsUtils.pwd)
+Save/
+
+# Логи
+*.log
+*.log.zip
+
+# Секреты
+.env

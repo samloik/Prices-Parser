@@ -1,7 +1,9 @@
 #!/bin/bash
+# Stok-Centr (requests). Результаты: PostgreSQL 192.168.1.54:5432/prices + output/*.csv
+cd "$(dirname "$(readlink -f "$0")")" || exit 1
+
 echo 'Starting SH file - Parsing stok-centr.com site...'
 date
-cd /home/alex/Price-monitoring-project/Prices-Parser/ && \
-source /home/alex/Price-monitoring-project/Prices-Parser/venv.sh && \
-/home/alex/Price-monitoring-project/venv/bin/python \
-/home/alex/Price-monitoring-project/Prices-Parser/main-stok.py >> /home/alex/Price-monitoring-project/Prices-Parser/ParserStockCentrWithSession.log 2>&1
+
+source .venv/bin/activate
+python main-stok.py >> ParserStockCentrWithSession.log 2>&1

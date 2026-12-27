@@ -33,7 +33,7 @@ is_products_quantity_parsing_needed = True
 import requests
 from time import sleep
 
-from Utils.ZabbixUtils import ZabbixUtils
+from Utils.PricesDb import save_products_to_storage
 
 import json
 import re
@@ -329,26 +329,11 @@ def get_products_from_site(url, units_types, stop_list, region_code:str='habarov
 
     return products_with_quantity
 
-def send_products_to_zabbix(zabbix_config, products):
-    sender = ZabbixUtils(zabbix_config)
-    sender.send_items_with_values(products, 'price_for_kg')
-
-    # TODO
-    #  кривое решение по внедрению возможности отправки цен и количества в разные узлы
-
-    zabbix_qunatity_config = zabbix_config
-    zabbix_qunatity_config['ZABBIX_HOST'] = zabbix_config['ZABBIX_HOST-QUANTITY']
-
-    # костыль
-
-    # sender2 = ZabbixUtils(zabbix_qunatity_config)
-    # sender2.send_items_with_values(products, 'quantity')
-
-    global is_products_quantity_parsing_needed
-    if is_products_quantity_parsing_needed == True:
-        sender2 = ZabbixUtils(zabbix_qunatity_config)
-        sender2.send_items_with_values(products, 'quantity')
-    # конец костыля
+def send_products_to_storage(products):
+    """Запись результатов в PostgreSQL (192.168.1.54) и CSV в output/ вместо Zabbix."""
+    count, csv_path = save_products_to_storage(products, 'stok-centr')
+    logger.info(f'Отправлено в БД и CSV [{count} шт]: {csv_path}')
+    return count
 
 
 def main():
@@ -500,18 +485,6 @@ def main_working_version():
 
     logger.info('>>>>>>>>>>>>>>>>> Программа начала свою работу... <<<<<<<<<<<<<<<<<<<<<<<<<<<<<')
 
-    ZABBIX_SERVER_ADDRESS = '192.168.1.60'
-
-    zabbix_config = {
-        'ZABBIX_SERVER': f"http://{ZABBIX_SERVER_ADDRESS}",  # http://192.168.1.60   - не работает на ZabbixSender()
-        'ZABBIX_USER': "Admin",
-        'ZABBIX_PASSWORD': "zabbix",
-
-        'ZABBIX_HOST': "Stok-Centr site price monitoring",
-        'ZABBIX_HOST-QUANTITY': "Stok-Centr site quantity monitoring",
-        'ZABBIX_SENDER_SERVER': ZABBIX_SERVER_ADDRESS  # работает на ZabbixSender() только без 'http://'
-    }
-
     # СМЕСИ
     url='https://stok-centr.com/magazin/folder/502822709/p/'
     stop_list=[
@@ -546,7 +519,7 @@ def main_working_version():
     # products_utils = ProductsUtils()
     # products_utils.save_products_to_file(products, "stock_centr_with_session_save_file2.txt")
 
-    send_products_to_zabbix(zabbix_config, products)
+    send_products_to_storage(products)
     logger.info('>>>>>>>>>>>>>>>>>>> Программа закончила свою работу <<<<<<<<<<<<<<<<<<<<<<<<<<<<<<')
 
 
