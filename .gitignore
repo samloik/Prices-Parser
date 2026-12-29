@@ -15,3 +15,6 @@ Save/
 
 # Секреты
 .env
+
+# Bot venv
+.venv-bot/

@@ -37,10 +37,10 @@ def fmt_dt(dt):
     return dt.astimezone().strftime("%d.%m %H:%M") if dt else "—"
 
 
-def send_telegram(text):
+def send_telegram(text, chat_id=None):
     load_dotenv()
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
-    chat_id = os.environ.get("TELEGRAM_CHAT_ID", "")
+    chat_id = str(chat_id or os.environ.get("TELEGRAM_CHAT_ID", ""))
     proxy = os.environ.get("TELEGRAM_PROXY", "")
     if not token or not chat_id:
         logger.warning("Telegram не настроен (TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID) — сообщение не отправлено")
@@ -149,6 +149,76 @@ def build_report(source, duration=None, threshold=5.0, failed=False, error_text=
     return "\n".join(lines)
 
 
+def check_watches(source, cur_at):
+    """Проверка подписок /watch после прогона: скачок цены выше порога или смена наличия."""
+    db = PricesDb()
+    try:
+        conn = db.conn
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, chat_id, pattern, threshold_pct
+                FROM price_watches
+                WHERE active AND (last_alert_at IS NULL OR last_alert_at < %s)
+                """,
+                (cur_at,),
+            )
+            watches = cur.fetchall()
+        if not watches:
+            return
+
+        for watch_id, chat_id, pattern, watch_threshold in watches:
+            like = "%" + pattern.replace("%", "").replace("_", "") + "%"
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT name, price_per_unit, quantity FROM price_snapshots "
+                    "WHERE source = %s AND collected_at = %s AND name ILIKE %s",
+                    (source, cur_at, like),
+                )
+                current = cur.fetchall()
+                cur.execute(
+                    "SELECT max(collected_at) FROM price_snapshots WHERE source = %s AND collected_at < %s",
+                    (source, cur_at),
+                )
+                prev_at = cur.fetchone()[0]
+                previous = {}
+                if prev_at is not None:
+                    cur.execute(
+                        "SELECT name, price_per_unit, quantity FROM price_snapshots "
+                        "WHERE source = %s AND collected_at = %s AND name ILIKE %s",
+                        (source, prev_at, like),
+                    )
+                    previous = {row[0]: (row[1], row[2]) for row in cur.fetchall()}
+
+            alerts = []
+            for name, price, quantity in current:
+                old_price, old_quantity = previous.get(name, (None, None))
+                if old_price and old_price > 0 and price:
+                    pct = round((price / old_price - 1) * 100, 1)
+                    if abs(pct) >= float(watch_threshold):
+                        arrow = "📈" if pct > 0 else "📉"
+                        alerts.append(f"{arrow} {name}: {old_price:.2f} → {price:.2f} ({pct:+.1f}%)")
+                if old_quantity is not None and quantity is not None:
+                    if old_quantity == 0 and quantity > 0:
+                        alerts.append(f"🟢 {name}: появился в наличии (0 → {int(quantity)})")
+                    elif old_quantity > 0 and quantity == 0:
+                        alerts.append(f"🔴 {name}: закончился (было {int(old_quantity)})")
+
+            with conn.cursor() as cur:
+                cur.execute("UPDATE price_watches SET last_alert_at = %s WHERE id = %s", (cur_at, watch_id))
+            conn.commit()
+
+            if alerts:
+                text = f"🔔 Подписка «{pattern}» [{SOURCE_TITLES.get(source, source)}]\n" + "\n".join(alerts[:15])
+                if len(alerts) > 15:
+                    text += f"\n…и ещё {len(alerts) - 15}"
+                send_telegram(text, chat_id=chat_id)
+    except Exception as err:
+        logger.warning(f"Проверка подписок не выполнена: {err}")
+    finally:
+        db.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description="Отчёт о прогоне парсера в Telegram")
     parser.add_argument("--source", required=True, help="source в price_snapshots: stok-centr, leroymerlin")
@@ -176,6 +246,16 @@ def main():
             logger.info("Отчёт отправлен в Telegram")
     except Exception as err:
         logger.error(f"Не удалось отправить отчёт в Telegram: {err}")
+    if not args.fail:
+        db = PricesDb()
+        try:
+            with db.conn.cursor() as cur:
+                cur.execute("SELECT max(collected_at) FROM price_snapshots WHERE source = %s", (args.source,))
+                latest_at = cur.fetchone()[0]
+        finally:
+            db.close()
+        if latest_at is not None:
+            check_watches(args.source, latest_at)
 
 
 if __name__ == "__main__":

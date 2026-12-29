@@ -95,6 +95,23 @@ Cron пользователя `alex` (`crontab -l`):
 .venv/bin/python -m Utils.RunReport --source leroymerlin --fail --dry-run
 ```
 
+## Telegram-бот
+
+Бот `@hermes_54_price_parser_bot` (`tg-bot.py`, systemd user-юнит `prices-parser-bot`, venv `.venv-bot`):
+- токен — `~/.hermes/prices-parser-bot.token` (mode 600, в git не идёт); доступ только для `TELEGRAM_CHAT_ID`;
+- long polling через `TELEGRAM_PROXY`; один экземпляр (flock на `~/.cache/prices-parser-bot/bot.lock`);
+- команды: `/status`, `/prices <слово>`, `/product <слово>` (карточка + график matplotlib),
+  `/changes [дней]`, `/run stok|lm`, `/cancel`, `/watch <слово> [порог%]`, `/watchlist`,
+  `/unwatch <id>`, `/id`, `/help`; просто текст = поиск по ценам.
+
+Подписки `/watch` хранятся в таблице `price_watches`; `Utils/RunReport.py` после каждого прогона
+проверяет их и присылает алерт при скачке цены выше порога или смене наличия (0 ↔ есть).
+
+```bash
+systemctl --user status prices-parser-bot
+journalctl --user -u prices-parser-bot -n 20
+```
+
 ## Схема БД
 
 `price_snapshots` — история; один запуск парсера = один `collected_at` (UTC) для всех его позиций.
