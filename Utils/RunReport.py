@@ -39,25 +39,37 @@ def fmt_dt(dt):
 
 def send_telegram(text, chat_id=None):
     load_dotenv()
-    token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+    tokens = [os.environ.get("TELEGRAM_BOT_TOKEN", ""), os.environ.get("TELEGRAM_FALLBACK_BOT_TOKEN", "")]
+    tokens = [token for token in tokens if token]
     chat_id = str(chat_id or os.environ.get("TELEGRAM_CHAT_ID", ""))
     proxy = os.environ.get("TELEGRAM_PROXY", "")
-    if not token or not chat_id:
+    if not tokens or not chat_id:
         logger.warning("Telegram не настроен (TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID) — сообщение не отправлено")
         return False
     if proxy.startswith("socks5://"):
         proxy = "socks5h://" + proxy[len("socks5://"):]
     proxies = {"http": proxy, "https": proxy} if proxy else None
-    for start in range(0, len(text), 4000):
-        chunk = text[start:start + 4000]
-        response = requests.post(
-            f"https://api.telegram.org/bot{token}/sendMessage",
-            json={"chat_id": chat_id, "text": chunk, "disable_web_page_preview": True},
-            proxies=proxies,
-            timeout=30,
-        )
-        response.raise_for_status()
-    return True
+
+    chunks = [text[start:start + 4000] for start in range(0, len(text), 4000)]
+    for index, token in enumerate(tokens):
+        try:
+            for chunk in chunks:
+                response = requests.post(
+                    f"https://api.telegram.org/bot{token}/sendMessage",
+                    json={"chat_id": chat_id, "text": chunk, "disable_web_page_preview": True},
+                    proxies=proxies,
+                    timeout=30,
+                )
+                data = response.json()
+                if not data.get("ok"):
+                    raise RuntimeError(f"{data.get('error_code')} {data.get('description')}")
+            return True
+        except Exception as err:
+            if index + 1 < len(tokens):
+                logger.warning(f"Отправка через бота #{index + 1} не удалась ({err}) — пробую запасного бота")
+            else:
+                logger.error(f"Не удалось отправить сообщение в Telegram: {err}")
+    return False
 
 
 def build_report(source, duration=None, threshold=5.0, failed=False, error_text=""):

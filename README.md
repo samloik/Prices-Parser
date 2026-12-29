@@ -87,8 +87,11 @@ Cron пользователя `alex` (`crontab -l`):
 парсера — сообщение `❌ ... прогон завершился с ошибкой`. Вывод скриптов пишется в `cron.log`
 (логи парсеров — `parsing_lerua.log` / `out-lerua-class.log` и `ParserStockCentrWithSession.log`).
 
-Настройки в `.env`: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_PROXY` (socks5),
-`ALERT_PRICE_CHANGE_PCT`. Проверка без отправки:
+Настройки в `.env`: `TELEGRAM_BOT_TOKEN` (бот проекта `@hermes_54_price_parser_bot`),
+`TELEGRAM_CHAT_ID`, `TELEGRAM_PROXY` (socks5), `ALERT_PRICE_CHANGE_PCT`;
+`TELEGRAM_FALLBACK_BOT_TOKEN` — запасной бот (Hermes), используется, если основной не может
+доставить сообщение (например, пользователь ещё не нажал `/start` в боте проекта).
+Проверка без отправки:
 
 ```bash
 .venv/bin/python -m Utils.RunReport --source stok-centr --duration 42 --dry-run
