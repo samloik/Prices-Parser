@@ -124,8 +124,8 @@ journalctl --user -u prices-parser-bot -n 20
 | `collected_at` | время сбора, UTC |
 | `source` | площадка: `stok-centr`, `leroymerlin`, ... |
 | `name` | наименование товара с сайта |
-| `price` | цена из источника (если есть) |
-| `price_per_unit` | цена за единицу (`price_for_kg` из парсера) |
+| `price` | цена как на сайте — за упаковку/шт (исходная цена товара) |
+| `price_per_unit` | расчётная цена за кг/л (`price / вес из названия`); для старых снимков до 30.12.2026 `price` пуст, а в `price_per_unit` лежала только цена за кг |
 | `unit` | `kg` / `l` / `pcs` (определяется по названию) |
 | `quantity` | остаток (если собирается) |
 | `url` | ссылка на товар |
@@ -140,8 +140,8 @@ Grafana поднимается в том же `docker-compose.yml` (сервис
 - Логин: `GF_ADMIN_USER` из `.env` (по умолчанию `alex`), пароль: `GF_ADMIN_PASSWORD` из `.env`
 - Данные Grafana — в volume `grafana-data`
 - Provisioning: `grafana/provisioning/` (datasource `prices-pg` + папка `Prices`), дашборд —
-  `grafana/dashboards/prices.json` («Цены и остатки»: 4 stat-панели, графики цены за единицу и остатков,
-  таблица текущих цен с изменением за сутки, bar gauge изменения цены за период).
+  `grafana/dashboards/prices.json` («Цены и остатки»: 4 stat-панели, графики цены товара (за упаковку/шт),
+  цены за кг/л и остатков, таблица текущих цен с обеими ценами и изменением за сутки, bar gauge изменения цены).
 - Переменные дашборда: `Площадка` (`source`) и `Товар` (`product`, мультивыбор со «Все»).
 
 ```bash

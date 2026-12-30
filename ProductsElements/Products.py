@@ -79,10 +79,17 @@ class Products:
             else:
                 return False
 
+    @staticmethod
+    def _copy_element(element: ProductsElement):
+        copy = element.get_copy()
+        if hasattr(copy, "set_price_per_unit") and hasattr(element, "get_price_per_unit"):
+            copy.set_price_per_unit(element.get_price_per_unit())
+        return copy
+
     def get_products_copy(self):
         new_products = Products()
         for product_key in self._products.keys():
-            new_products.append(self._products[product_key].get_copy())
+            new_products.append(self._copy_element(self._products[product_key]))
         return new_products
 
     # одинаковый код функций __add__ и __iadd__
@@ -91,9 +98,9 @@ class Products:
             # new_products = self.getProductsCopy()
             if isinstance(other, Products):
                 for product_key in other._products.keys():
-                    new_products.append(other._products[product_key].get_copy())
+                    new_products.append(self._copy_element(other._products[product_key]))
             else:
-                new_products.append(other.get_copy())
+                new_products.append(self._copy_element(other))
             return new_products
 
     def __add__(self, other):

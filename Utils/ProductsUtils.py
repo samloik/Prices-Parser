@@ -86,7 +86,8 @@ class ProductsUtils:
 
             price_for_unit = round(products.get_element_by_name(name).get_price() / float(value_from_name), 2)
 
-            converted_produtcs.get_element_by_name(name).set_price(price_for_unit)
+            # Исходная цена за упаковку/шт сохраняется, цена за кг/л кладётся в отдельное поле.
+            converted_produtcs.get_element_by_name(name).set_price_per_unit(price_for_unit)
 
         return converted_produtcs
 

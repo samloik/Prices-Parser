@@ -52,12 +52,14 @@ class ProductsElementWithQuantity(ProductsElement):
 
     def get_copy(self):
         # print(f'{self.decode_name(self.get_name())=}')
-        return ProductsElementWithQuantity(
+        copy = ProductsElementWithQuantity(
             self.get_name(),
             self.get_price(),
             self.get_url(),
             self.get_quantity()
         )
+        copy.set_price_per_unit(self.get_price_per_unit())
+        return copy
 
     def get_monitoring_value(self):
         # Этот метод будет выбирать какие данные мониторятся
@@ -83,14 +85,11 @@ class ProductsElementWithQuantity(ProductsElement):
             logger.warning(f'Не удалось привести quantity к числу [{self.get_name()=}] [{quantity=}]: {Err}')
 
         return {
-            # 'price': self.get_price(),
-            'price_for_kg': self.get_price(),
-
-            # костыль quantity - is_products_quantity_parsing_needed
-
-            # 'quantity': quantity
+            # цена как на сайте (за упаковку/шт)
+            'price': self.get_price(),
+            # цена за кг/л — заполняется в ProductsUtils.convert_price_to_price_for_unit
+            'price_for_kg': self.get_price_per_unit(),
             'quantity': quantity
-            # конец костыля
         }
 
 

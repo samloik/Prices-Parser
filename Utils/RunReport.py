@@ -102,13 +102,14 @@ def build_report(source, duration=None, threshold=5.0, failed=False, error_text=
                 SELECT count(*),
                        count(quantity),
                        count(*) FILTER (WHERE quantity > 0),
+                       min(price), max(price),
                        min(price_per_unit), max(price_per_unit)
                 FROM price_snapshots
                 WHERE source = %s AND collected_at = %s
                 """,
                 (source, cur_at),
             )
-            rows, with_qty, in_stock, min_price, max_price = cur.fetchone()
+            rows, with_qty, in_stock, min_price, max_price, min_unit_price, max_unit_price = cur.fetchone()
 
             cur.execute(
                 "SELECT max(collected_at) FROM price_snapshots WHERE source = %s AND collected_at < %s",
@@ -120,18 +121,18 @@ def build_report(source, duration=None, threshold=5.0, failed=False, error_text=
             if prev_at is not None:
                 cur.execute(
                     """
-                    SELECT c.name, p.price_per_unit, c.price_per_unit,
-                           round((c.price_per_unit / p.price_per_unit - 1) * 100, 1) AS pct
-                    FROM (SELECT name, price_per_unit FROM price_snapshots
-                          WHERE source = %s AND collected_at = %s) c
-                    JOIN (SELECT DISTINCT ON (name) name, price_per_unit
+                    SELECT c.name, p.price, c.price,
+                           round((c.price / p.price - 1) * 100, 1) AS pct
+                    FROM (SELECT name, price FROM price_snapshots
+                          WHERE source = %s AND collected_at = %s AND price IS NOT NULL) c
+                    JOIN (SELECT DISTINCT ON (name) name, price
                           FROM price_snapshots
-                          WHERE source = %s AND collected_at = %s
+                          WHERE source = %s AND collected_at = %s AND price IS NOT NULL
                           ORDER BY name, collected_at DESC) p
                       USING (name)
-                    WHERE p.price_per_unit > 0
-                      AND abs(c.price_per_unit / p.price_per_unit - 1) * 100 >= %s
-                    ORDER BY abs(c.price_per_unit / p.price_per_unit - 1) DESC
+                    WHERE p.price > 0
+                      AND abs(c.price / p.price - 1) * 100 >= %s
+                    ORDER BY abs(c.price / p.price - 1) DESC
                     LIMIT 10
                     """,
                     (source, cur_at, source, prev_at, threshold),
@@ -143,7 +144,9 @@ def build_report(source, duration=None, threshold=5.0, failed=False, error_text=
         lines.append(f"Время: {fmt_dt(cur_at)}" + (f", длительность {fmt_duration(duration)}" if duration else ""))
         lines.append(f"Позиций: {rows}, с остатком: {with_qty}, в наличии: {in_stock}")
         if min_price is not None:
-            lines.append(f"Цена за ед.: {min_price:.2f} — {max_price:.2f} ₽")
+            lines.append(f"Цена за упаковку/шт: {min_price:.2f} — {max_price:.2f} ₽")
+        elif min_unit_price is not None:
+            lines.append(f"Цена за ед.: {min_unit_price:.2f} — {max_unit_price:.2f} ₽")
         if rows == 0:
             lines.append("⚠️ 0 позиций — проверь парсер/сайт")
         if prev_at is None:
@@ -183,7 +186,7 @@ def check_watches(source, cur_at):
             like = "%" + pattern.replace("%", "").replace("_", "") + "%"
             with conn.cursor() as cur:
                 cur.execute(
-                    "SELECT name, price_per_unit, quantity FROM price_snapshots "
+                    "SELECT name, price, quantity FROM price_snapshots "
                     "WHERE source = %s AND collected_at = %s AND name ILIKE %s",
                     (source, cur_at, like),
                 )
@@ -196,7 +199,7 @@ def check_watches(source, cur_at):
                 previous = {}
                 if prev_at is not None:
                     cur.execute(
-                        "SELECT name, price_per_unit, quantity FROM price_snapshots "
+                        "SELECT name, price, quantity FROM price_snapshots "
                         "WHERE source = %s AND collected_at = %s AND name ILIKE %s",
                         (source, prev_at, like),
                     )

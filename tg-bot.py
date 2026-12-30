@@ -232,10 +232,10 @@ def cmd_prices(tg, chat_id, args):
             total = cur.fetchone()[0]
             cur.execute(
                 """
-                SELECT source, name, price_per_unit, unit, quantity, url
+                SELECT source, name, price, price_per_unit, unit, quantity, url
                 FROM latest_prices
                 WHERE name ILIKE %s
-                ORDER BY price_per_unit NULLS LAST, name
+                ORDER BY COALESCE(price, price_per_unit) NULLS LAST, name
                 LIMIT 10
                 """,
                 (pattern,),
@@ -249,10 +249,12 @@ def cmd_prices(tg, chat_id, args):
         return
 
     lines = [f"🔎 <b>{esc(query)}</b>: найдено {total}" + (" (показаны первые 10)" if total > 10 else "")]
-    for source, name, price, unit, quantity, url in rows:
+    for source, name, price, price_per_unit, unit, quantity, url in rows:
         qty = f", ост. {int(quantity)}" if quantity is not None else ""
         title = f'<a href="{esc(url)}">{esc(name)}</a>' if url else esc(name)
-        lines.append(f"• [{esc(source)}] {title} — <b>{fmt_price(price)}</b> ₽/{esc(unit or 'ед.')}{qty}")
+        main_price = price if price is not None else price_per_unit
+        extra = f" ({fmt_price(price_per_unit)} ₽/{esc(unit or 'ед.')})" if price is not None and price_per_unit is not None else ""
+        lines.append(f"• [{esc(source)}] {title} — <b>{fmt_price(main_price)}</b> ₽{extra}{qty}")
     lines.append("\nКарточка с графиком: <code>/product " + esc(query) + "</code>")
     tg.send_text(chat_id, "\n".join(lines))
 
@@ -268,8 +270,8 @@ def _render_chart(name, source, rows):
     quantities = [r[2] for r in rows]
 
     fig, ax = plt.subplots(figsize=(8, 4), dpi=110)
-    ax.plot(times, prices, marker="o", color="#37872D", linewidth=2, label="Цена за ед., ₽")
-    ax.set_ylabel("Цена за ед., ₽")
+    ax.plot(times, prices, marker="o", color="#37872D", linewidth=2, label="Цена, ₽")
+    ax.set_ylabel("Цена, ₽")
     ax.grid(True, alpha=0.3)
     if any(q is not None for q in quantities):
         ax2 = ax.twinx()
@@ -296,7 +298,7 @@ def cmd_product(tg, chat_id, args):
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT source, name, price_per_unit, unit, quantity, url, collected_at
+                SELECT source, name, price, price_per_unit, unit, quantity, url, collected_at
                 FROM latest_prices
                 WHERE name ILIKE %s
                 ORDER BY length(name), source
@@ -308,10 +310,10 @@ def cmd_product(tg, chat_id, args):
             if not matches:
                 tg.send_text(chat_id, f"Ничего не найдено по «{esc(query)}»")
                 return
-            source, name, price, unit, quantity, url, collected_at = matches[0]
+            source, name, price, price_per_unit, unit, quantity, url, collected_at = matches[0]
             cur.execute(
                 """
-                SELECT collected_at, price_per_unit, quantity
+                SELECT collected_at, COALESCE(price, price_per_unit), quantity
                 FROM price_snapshots
                 WHERE source = %s AND name = %s
                 ORDER BY collected_at
@@ -324,10 +326,15 @@ def cmd_product(tg, chat_id, args):
         conn.close()
 
     qty = f"{int(quantity)} шт" if quantity is not None else "нет данных"
+    main_price = price if price is not None else price_per_unit
     lines = [
         f"📦 <b>{esc(name)}</b>",
         f"Площадка: {esc(SOURCES.get(source, source))}",
-        f"Цена: <b>{fmt_price(price)}</b> ₽/{esc(unit or 'ед.')}",
+        f"Цена: <b>{fmt_price(main_price)}</b> ₽ (за упаковку/шт)",
+    ]
+    if price is not None and price_per_unit is not None:
+        lines.append(f"Цена за ед.: {fmt_price(price_per_unit)} ₽/{esc(unit or 'ед.')}")
+    lines += [
         f"Остаток: {qty}",
         f"Обновлено: {fmt_dt(collected_at)}",
         f"История: снимков {len(history)}",
@@ -382,16 +389,17 @@ def cmd_changes(tg, chat_id, args):
                     continue
                 cur.execute(
                     """
-                    SELECT c.name, p.price_per_unit, c.price_per_unit,
-                           round((c.price_per_unit / p.price_per_unit - 1) * 100, 1) AS pct
-                    FROM (SELECT name, price_per_unit FROM price_snapshots
-                          WHERE source = %s AND collected_at = %s) c
-                    JOIN (SELECT DISTINCT ON (name) name, price_per_unit FROM price_snapshots
-                          WHERE source = %s AND collected_at = %s ORDER BY name, collected_at DESC) p
+                    SELECT c.name, p.price, c.price,
+                           round((c.price / p.price - 1) * 100, 1) AS pct
+                    FROM (SELECT name, price FROM price_snapshots
+                          WHERE source = %s AND collected_at = %s AND price IS NOT NULL) c
+                    JOIN (SELECT DISTINCT ON (name) name, price FROM price_snapshots
+                          WHERE source = %s AND collected_at = %s AND price IS NOT NULL
+                          ORDER BY name, collected_at DESC) p
                       USING (name)
-                    WHERE p.price_per_unit > 0
-                      AND abs(c.price_per_unit / p.price_per_unit - 1) * 100 >= 1
-                    ORDER BY abs(c.price_per_unit / p.price_per_unit - 1) DESC
+                    WHERE p.price > 0
+                      AND abs(c.price / p.price - 1) * 100 >= 1
+                    ORDER BY abs(c.price / p.price - 1) DESC
                     LIMIT 10
                     """,
                     (source, cur_at, source, prev_at),

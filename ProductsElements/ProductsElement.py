@@ -11,9 +11,13 @@ class ProductsElement:
         self.set_name(name)
         self.set_price(price)
         self.set_url(url)
+        # Цена за единицу измерения (кг/л), если пересчёт выполнялся; исходная цена остаётся в _price.
+        self._price_per_unit = None
 
     def get_copy(self):
-        return ProductsElement(self.get_name(), self.get_price(), self.get_url())
+        copy = ProductsElement(self.get_name(), self.get_price(), self.get_url())
+        copy.set_price_per_unit(self.get_price_per_unit())
+        return copy
 
 
     def set_name(self, name):
@@ -30,11 +34,11 @@ class ProductsElement:
         return self._price
 
 
-    # def set_price_for_unit(self, price_for_unit):
-    #     self._price_for_unit = price_for_unit
-    #
-    # def get_price_for_unit(self):
-    #     return self._price_for_unit
+    def set_price_per_unit(self, price_per_unit):
+        self._price_per_unit = price_per_unit
+
+    def get_price_per_unit(self):
+        return getattr(self, "_price_per_unit", None)
 
 
     def set_url(self, url):
