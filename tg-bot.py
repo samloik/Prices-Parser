@@ -235,7 +235,7 @@ def cmd_prices(tg, chat_id, args):
                 SELECT source, name, price, price_per_unit, unit, quantity, url
                 FROM latest_prices
                 WHERE name ILIKE %s
-                ORDER BY COALESCE(price, price_per_unit) NULLS LAST, name
+                ORDER BY (quantity > 0) DESC NULLS LAST, COALESCE(price, price_per_unit) NULLS LAST, name
                 LIMIT 10
                 """,
                 (pattern,),
@@ -301,7 +301,7 @@ def cmd_product(tg, chat_id, args):
                 SELECT source, name, price, price_per_unit, unit, quantity, url, collected_at
                 FROM latest_prices
                 WHERE name ILIKE %s
-                ORDER BY length(name), source
+                ORDER BY (quantity > 0) DESC NULLS LAST, length(name), source
                 LIMIT 10
                 """,
                 (pattern,),
